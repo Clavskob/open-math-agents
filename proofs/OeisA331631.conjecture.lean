@@ -1,7 +1,7 @@
 import FormalConjectures.OEIS.«331631»
 
 /-!
-The tripling construction enumerates every positive integer exactly once.
+Shortened by factoring out the seed specification and block membership. The tripling construction enumerates every positive integer exactly once.
 A power of three is one modulo `10^(digits 10 s).length`, so some positive
 power ends in the seed's digits. Keeping each prefix closed under dividing
 multiples of three by three guarantees no repetitions.
@@ -30,6 +30,11 @@ lemma missing_exists (l : List ℕ) : ∃ s, 0 < s ∧ s ∉ l :=
 
 def seed (l : List ℕ) := Nat.find (missing_exists l)
 
+lemma spec (l : List ℕ) : 0 < seed l ∧ seed l ∉ l := Nat.find_spec (missing_exists l)
+
+lemma mem_bv {s e x : ℕ} : x ∈ blockValues s e ↔ ∃ j ≤ e, s * 3 ^ j = x := by
+  simp [blockValues]
+
 lemma mem_of_lt_seed (l : List ℕ) {k : ℕ} (hk : 0 < k) (hlt : k < seed l) : k ∈ l :=
   Classical.byContradiction fun h => Nat.find_min (missing_exists l) hlt ⟨hk, h⟩
 
@@ -50,24 +55,20 @@ lemma history_good (b : ℕ) : DownClosed (history b) ∧ (history b).Nodup := b
     refine ⟨fun k hk => ?_, List.nodup_append.2 ⟨ih.2, ?_, ?_⟩⟩
     · rcases List.mem_append.1 hk with h | h
       · exact List.mem_append_left _ (ih.1 _ h)
-      · simp only [blockValues, List.mem_map, List.mem_range] at h
-        obtain ⟨j, hj, heq⟩ := h
+      · obtain ⟨j, hj, heq⟩ := mem_bv.1 h
         cases j with
         | zero =>
-          have hpos : 0 < seed (history b) := (Nat.find_spec (missing_exists (history b))).1
+          have := spec (history b)
           simp only [pow_zero, mul_one] at heq
           exact List.mem_append_left _ (mem_of_lt_seed _ (by omega) (by omega))
         | succ j =>
           rw [pow_succ, ← Nat.mul_assoc] at heq
-          exact List.mem_append_right _ (by
-            simp only [blockValues, List.mem_map, List.mem_range]
-            exact ⟨j, by omega, Nat.eq_of_mul_eq_mul_right (by decide : 0 < 3) heq⟩)
+          exact List.mem_append_right _ (mem_bv.2 ⟨j, by omega, by omega⟩)
     · exact List.Nodup.map (fun i j h => Nat.pow_right_injective (by decide : 2 ≤ 3)
-        (Nat.eq_of_mul_eq_mul_left (Nat.find_spec (missing_exists (history b))).1 h)) List.nodup_range
+        (Nat.eq_of_mul_eq_mul_left (spec _).1 h)) List.nodup_range
     · rintro a ha _ hb rfl
-      simp only [blockValues, List.mem_map, List.mem_range] at hb
-      obtain ⟨j, _, rfl⟩ := hb
-      exact (Nat.find_spec (missing_exists (history b))).2 (peel ih.1 _ j ha)
+      obtain ⟨j, _, rfl⟩ := mem_bv.1 hb
+      exact (spec _).2 (peel ih.1 _ j ha)
 
 lemma hist_prefix {b c : ℕ} (h : b ≤ c) : history b <+: history c := by
   induction h with
@@ -94,17 +95,14 @@ lemma at_offset (b j : ℕ) (hj : j ≤ stop (seed (history b))) :
   simp [history, List.getElem_append_right, blockValues]
 
 lemma lt_seed : ∀ b, b < seed (history b)
-  | 0 => (Nat.find_spec (missing_exists [])).1
+  | 0 => (spec []).1
   | b + 1 => by
     have ih := lt_seed b
-    have hn : 0 < seed (history (b + 1)) ∧ seed (history (b + 1)) ∉ history (b + 1) :=
-      Nat.find_spec (missing_exists (history (b + 1)))
+    have hn := spec (history (b + 1))
     by_contra! h
     rcases (show seed (history (b + 1)) ≤ seed (history b) by omega).lt_or_eq with hlt | heq
     · exact hn.2 (List.mem_append_left _ (mem_of_lt_seed _ hn.1 hlt))
-    · exact hn.2 (List.mem_append_right _ (by
-        simp only [blockValues, List.mem_map, List.mem_range]
-        exact ⟨0, Nat.zero_lt_succ _, by simpa using heq.symm⟩))
+    · exact hn.2 (List.mem_append_right _ (mem_bv.2 ⟨0, Nat.zero_le _, by simpa using heq.symm⟩))
 
 end OMA.Tripling
 
@@ -114,16 +112,17 @@ theorem OMA.solution : type_of% @OeisA331631.conjecture := by
   · dsimp only
     have first : term (history b).length = seed (history b) := by simpa using at_offset b 0 (Nat.zero_le _)
     rw [first]
-    refine ⟨⟨⟨(Nat.find_spec (missing_exists _)).1, fun i hi heq =>
-        (Nat.find_spec (missing_exists _)).2 (heq ▸ agrees b i hi ▸ List.getElem_mem _)⟩,
+    refine ⟨⟨⟨(spec _).1, fun i hi heq =>
+        (spec _).2 (heq ▸ agrees b i hi ▸ List.getElem_mem _)⟩,
       fun k hk => Nat.find_min' (missing_exists _) ⟨hk.1, fun hm => by
         obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hm
         exact hk.2 i hi (agrees b i hi)⟩⟩,
       (exists_stop _).choose_spec, at_offset b, by simp [history, block_values_length, Nat.add_assoc]⟩
   · intro i j h
     let b := max i j + 1
-    have hi : i < (history b).length := by have := len_ge b; omega
-    have hj : j < (history b).length := by have := len_ge b; omega
+    have := len_ge b
+    have hi : i < (history b).length := by omega
+    have hj : j < (history b).length := by omega
     exact (history_good b).2.getElem_inj_iff.1 ((agrees b i hi).symm.trans (h.trans (agrees b j hj)))
   · intro k hk
     obtain ⟨i, hi, h⟩ := List.mem_iff_getElem.1 (mem_of_lt_seed (history k) hk (lt_seed k))
